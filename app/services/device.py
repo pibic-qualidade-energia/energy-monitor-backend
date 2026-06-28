@@ -7,7 +7,7 @@ from app.core.config import get_settings
 from app.core.security import ApiKeyService
 from app.models.device import Device
 from app.repositories.device import DeviceRepository
-from app.schemas.device import DeviceCreate
+from app.schemas.device import DeviceCreate, DeviceSortOrder, DeviceUpdate
 from app.services.errors import DeviceAlreadyExistsError, DeviceNotFoundError
 
 
@@ -41,6 +41,48 @@ class DeviceService:
             raise DeviceAlreadyExistsError from exc
 
         return device, api_key
+
+    async def list(
+        self,
+        *,
+        search: str | None,
+        is_active: bool | None,
+        page: int,
+        page_size: int,
+        sort_order: DeviceSortOrder,
+    ) -> tuple[list[Device], int]:
+        return await self.repository.list(
+            search=search,
+            is_active=is_active,
+            page=page,
+            page_size=page_size,
+            sort_order=sort_order,
+        )
+
+    async def get(self, device_id: str) -> Device:
+        device = await self.repository.get_by_device_id(device_id)
+        if device is None:
+            raise DeviceNotFoundError
+        return device
+
+    async def update(self, device_id: str, payload: DeviceUpdate) -> Device:
+        device = await self.get(device_id)
+        changes = payload.model_dump(exclude_unset=True)
+
+        device = await self.repository.update(device, **changes)
+        await self.db.commit()
+        await self.db.refresh(device)
+        return device
+
+    async def deactivate(self, device_id: str) -> Device:
+        device = await self.get(device_id)
+
+        if device.is_active:
+            device = await self.repository.update(device, is_active=False)
+            await self.db.commit()
+            await self.db.refresh(device)
+
+        return device
 
     async def rotate_api_key(self, device_id: str) -> tuple[Device, str]:
         device = await self.repository.get_by_device_id(device_id)

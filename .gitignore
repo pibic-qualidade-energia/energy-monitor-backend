@@ -5,7 +5,7 @@ __pycache__/
 .ruff_cache/
 .venv/
 venv/
-
+__init__.py
 # Configuração local
 .env
 

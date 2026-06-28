@@ -6,10 +6,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.period import validate_period
 from app.core.security import require_admin_api_key, require_device_api_key
 from app.db.session import get_db
-from app.models.device import Device
-from app.models.measurement import Measurement
 from app.schemas.measurement import (
     AggregationInterval,
     MeasurementAggregateResponse,
@@ -28,42 +27,6 @@ from app.services.errors import (
 from app.services.measurement import MeasurementService
 
 router = APIRouter(prefix="/measurements", tags=["Measurements"])
-
-
-def _to_response(measurement: Measurement, device: Device) -> MeasurementResponse:
-    return MeasurementResponse(
-        id=measurement.id,
-        device_id=device.device_id,
-        sequence=measurement.sequence,
-        measured_at=measurement.measured_at,
-        voltage_rms=float(measurement.voltage_rms),
-        current_rms=float(measurement.current_rms),
-        frequency_hz=float(measurement.frequency_hz),
-        phase_angle_deg=float(measurement.phase_angle_deg),
-        power_factor=float(measurement.power_factor),
-        apparent_power_va=float(measurement.apparent_power_va),
-        active_power_w=float(measurement.active_power_w),
-        voltage_status=measurement.voltage_status,
-        frequency_status=measurement.frequency_status,
-        anomaly_status=measurement.anomaly_status,
-        firmware_version=measurement.firmware_version,
-        created_at=measurement.created_at,
-    )
-
-
-def _validate_period(start_at: datetime | None, end_at: datetime | None) -> None:
-    for field_name, value in (("start_at", start_at), ("end_at", end_at)):
-        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"{field_name} deve conter o fuso horário.",
-            )
-
-    if start_at is not None and end_at is not None and start_at > end_at:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="start_at não pode ser posterior a end_at.",
-        )
 
 
 @router.post(
@@ -102,7 +65,7 @@ async def create_measurement(
             detail="Já existe uma medição com essa sequência para o dispositivo.",
         ) from exc
 
-    return _to_response(measurement, device)
+    return MeasurementService.to_response(measurement, device)
 
 
 @router.get(
@@ -132,7 +95,7 @@ async def list_measurements(
     page_size: Annotated[int, Query(ge=1, le=100)] = 50,
     sort_order: Annotated[MeasurementSortOrder, Query()] = MeasurementSortOrder.DESC,
 ) -> MeasurementPageResponse:
-    _validate_period(start_at, end_at)
+    validate_period(start_at, end_at)
 
     service = MeasurementService(db)
     rows, total_items = await service.list(
@@ -147,7 +110,7 @@ async def list_measurements(
     total_pages = (total_items + page_size - 1) // page_size if total_items else 0
 
     return MeasurementPageResponse(
-        items=[_to_response(measurement, device) for measurement, device in rows],
+        items=[MeasurementService.to_response(measurement, device) for measurement, device in rows],
         page=page,
         page_size=page_size,
         total_items=total_items,
@@ -194,7 +157,7 @@ async def aggregate_measurements(
         ),
     ] = "America/Araguaina",
 ) -> MeasurementAggregateResponse:
-    _validate_period(start_at, end_at)
+    validate_period(start_at, end_at)
 
     try:
         ZoneInfo(timezone_name)
@@ -240,4 +203,4 @@ async def get_measurement(
             detail="Medição não encontrada.",
         ) from exc
 
-    return _to_response(measurement, device)
+    return MeasurementService.to_response(measurement, device)

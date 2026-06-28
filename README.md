@@ -16,6 +16,9 @@ API do projeto PIBIC para cadastrar dispositivos e receber medições de qualida
 
 - health check da API e do PostgreSQL;
 - cadastro protegido de dispositivos;
+- listagem paginada com pesquisa e filtro por status;
+- consulta individual, atualização e reativação de dispositivos;
+- desativação lógica sem exclusão do histórico de medições;
 - API Key exclusiva para cada placa;
 - armazenamento somente do hash da API Key;
 - rotação da chave de um dispositivo;
@@ -34,7 +37,9 @@ API do projeto PIBIC para cadastrar dispositivos e receber medições de qualida
 - índice composto para acelerar consultas por dispositivo e data;
 - agregações temporais por 10 minutos, hora e dia;
 - médias, mínimos, máximos e contagem de estados para os gráficos do dashboard;
-- alinhamento dos intervalos por fuso horário IANA.
+- alinhamento dos intervalos por fuso horário IANA;
+- resumo do dashboard com última medição, indicadores gerais e percentuais de conformidade;
+- contagem e cobertura da avaliação de anomalias.
 
 ## Executar o projeto
 
@@ -136,7 +141,97 @@ Resposta resumida:
 
 > Copie a `api_key` imediatamente. Ela não pode ser recuperada depois, apenas substituída por uma nova.
 
-## 2. Enviar uma medição
+## 2. Listar dispositivos
+
+```http
+GET /api/v1/devices
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+Parâmetros opcionais:
+
+| Parâmetro | Descrição |
+|---|---|
+| `search` | Pesquisa parcial por `device_id` ou nome |
+| `is_active` | Filtra por `true` ou `false` |
+| `page` | Página, iniciando em `1` |
+| `page_size` | Itens por página, entre `1` e `100` |
+| `sort_order` | Ordenação por criação: `asc` ou `desc` |
+
+```bash
+curl -G "http://localhost:8000/api/v1/devices" \
+  -H "X-Admin-Key: local-admin-key-change-this-value" \
+  --data-urlencode "search=ESP32" \
+  --data-urlencode "is_active=true" \
+  --data-urlencode "page=1" \
+  --data-urlencode "page_size=20"
+```
+
+A resposta contém `items` e os metadados de paginação `total_items`, `total_pages`, `has_next` e `has_previous`.
+
+## 3. Consultar um dispositivo
+
+```http
+GET /api/v1/devices/ESP32-001
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+```bash
+curl "http://localhost:8000/api/v1/devices/ESP32-001" \
+  -H "X-Admin-Key: local-admin-key-change-this-value"
+```
+
+A API retorna o cadastro, o status e somente o prefixo visível da API Key. A chave completa nunca é recuperada do banco.
+
+## 4. Atualizar ou reativar um dispositivo
+
+```http
+PATCH /api/v1/devices/ESP32-001
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+```json
+{
+  "name": "Medidor do laboratório",
+  "is_active": true
+}
+```
+
+É possível atualizar `name`, `nominal_voltage` e `is_active`. O `device_id` permanece imutável para preservar a associação com as medições. Para reativar uma placa desativada, envie `{"is_active": true}`.
+
+## 5. Desativar um dispositivo sem apagar o histórico
+
+```http
+DELETE /api/v1/devices/ESP32-001
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+Essa operação realiza uma exclusão lógica: define `is_active` como `false`, mantém o cadastro e preserva todas as medições. Uma placa inativa recebe `403` ao tentar enviar novos registros.
+
+A operação é idempotente. Desativar novamente um dispositivo já inativo não remove dados nem gera erro.
+
+## 6. Rotacionar a API Key de uma placa
+
+Use esta operação quando a chave tiver sido perdida ou comprometida:
+
+```http
+POST /api/v1/devices/ESP32-001/rotate-api-key
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+```bash
+curl -X POST \
+  "http://localhost:8000/api/v1/devices/ESP32-001/rotate-api-key" \
+  -H "X-Admin-Key: local-admin-key-change-this-value"
+```
+
+A chave anterior deixa de funcionar assim que a nova é gerada.
+
+### Bancos atualizados a partir da versão 0.2.0
+
+Dispositivos cadastrados antes da autenticação ficam sem chave. Execute a rota de rotação para cada um deles antes de enviar novas medições.
+
+## 7. Enviar uma medição
 
 ```http
 POST /api/v1/measurements
@@ -197,28 +292,7 @@ Resposta esperada:
 }
 ```
 
-## 3. Rotacionar a API Key de uma placa
-
-Use esta operação quando a chave tiver sido perdida ou comprometida:
-
-```http
-POST /api/v1/devices/ESP32-001/rotate-api-key
-X-Admin-Key: valor-de-ADMIN_API_KEY
-```
-
-```bash
-curl -X POST \
-  "http://localhost:8000/api/v1/devices/ESP32-001/rotate-api-key" \
-  -H "X-Admin-Key: local-admin-key-change-this-value"
-```
-
-A chave anterior deixa de funcionar assim que a nova é gerada.
-
-### Bancos atualizados a partir da versão 0.2.0
-
-Dispositivos cadastrados antes da autenticação ficam sem chave. Execute a rota de rotação para cada um deles antes de enviar novas medições.
-
-## 4. Consultar medições
+## 8. Consultar medições
 
 A consulta é protegida por `X-Admin-Key` e retorna os registros paginados.
 
@@ -267,7 +341,7 @@ Resposta resumida:
 
 Datas sem fuso horário são rejeitadas. Quando os dois limites forem enviados, `start_at` não pode ser posterior a `end_at`.
 
-## 5. Consultar agregações temporais
+## 9. Consultar agregações temporais
 
 A rota abaixo prepara os dados para gráficos, reduzindo várias medições brutas em janelas de tempo.
 
@@ -339,7 +413,95 @@ Resposta resumida:
 
 Intervalos diários respeitam o fuso informado. Um fuso inválido retorna `422`.
 
-## 6. Consultar uma medição por ID
+## 10. Consultar o resumo do dashboard
+
+A rota reúne, em uma única resposta, os principais dados necessários para os cards e indicadores do dashboard.
+
+```http
+GET /api/v1/dashboard/summary
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+Parâmetros:
+
+| Parâmetro | Obrigatório | Descrição |
+|---|---:|---|
+| `device_id` | sim | Identificador externo da placa |
+| `start_at` | não | Início inclusivo em ISO 8601 com fuso |
+| `end_at` | não | Fim inclusivo em ISO 8601 com fuso |
+
+Quando o período não for informado, a API considera automaticamente as últimas 24 horas. A última medição retornada representa o registro mais recente do dispositivo, mesmo quando estiver fora do período usado nos indicadores.
+
+Exemplo:
+
+```bash
+curl -G "http://localhost:8000/api/v1/dashboard/summary" \
+  -H "X-Admin-Key: local-admin-key-change-this-value" \
+  --data-urlencode "device_id=ESP32-001" \
+  --data-urlencode "start_at=2026-06-27T00:00:00-03:00" \
+  --data-urlencode "end_at=2026-06-28T00:00:00-03:00"
+```
+
+Resposta resumida:
+
+```json
+{
+  "device": {
+    "device_id": "ESP32-001",
+    "name": "Protótipo principal",
+    "nominal_voltage": 220,
+    "is_active": true
+  },
+  "period": {
+    "start_at": "2026-06-27T00:00:00-03:00",
+    "end_at": "2026-06-28T00:00:00-03:00"
+  },
+  "latest_measurement": {
+    "device_id": "ESP32-001",
+    "sequence": 240,
+    "voltage_rms": 220.7,
+    "frequency_hz": 60.0,
+    "anomaly_status": "not_evaluated"
+  },
+  "indicators": {
+    "total_samples": 240,
+    "voltage_rms": {
+      "average": 220.5,
+      "minimum": 218.9,
+      "maximum": 233.2
+    },
+    "active_power_w": {
+      "average": 502.7,
+      "minimum": 100.0,
+      "maximum": 1080.0
+    }
+  },
+  "compliance": {
+    "voltage": {
+      "adequate": {"count": 230, "percentage": 95.83},
+      "precarious": {"count": 8, "percentage": 3.33},
+      "critical": {"count": 2, "percentage": 0.83}
+    },
+    "frequency": {
+      "adequate": {"count": 238, "percentage": 99.17},
+      "out_of_range": {"count": 2, "percentage": 0.83}
+    }
+  },
+  "anomalies": {
+    "anomaly_count": 0,
+    "normal_count": 0,
+    "not_evaluated_count": 240,
+    "unknown_count": 0,
+    "evaluated_count": 0,
+    "anomaly_percentage": 0.0,
+    "evaluation_coverage_percentage": 0.0
+  }
+}
+```
+
+Enquanto o modelo de Machine Learning não for integrado, as novas medições permanecem com `anomaly_status` igual a `not_evaluated`. Por isso, a contagem de anomalias será zero e a cobertura de avaliação também será zero.
+
+## 11. Consultar uma medição por ID
 
 ```http
 GET /api/v1/measurements/{measurement_id}
@@ -352,6 +514,7 @@ Exemplo:
 curl "http://localhost:8000/api/v1/measurements/d0ee9784-30b7-4ef3-b75e-50ae3dc7ef96" \
   -H "X-Admin-Key: local-admin-key-change-this-value"
 ```
+
 
 ## Exemplo no firmware ESP32
 
@@ -430,6 +593,7 @@ docker compose exec api alembic revision --autogenerate -m "descricao da alterac
 ```text
 app/
 ├── api/v1/endpoints/
+│   ├── dashboard.py
 │   ├── devices.py
 │   ├── health.py
 │   └── measurements.py
@@ -444,9 +608,11 @@ app/
 │   ├── device.py
 │   └── measurement.py
 ├── schemas/
+│   ├── dashboard.py
 │   ├── device.py
 │   └── measurement.py
 ├── services/
+│   ├── dashboard.py
 │   ├── device.py
 │   ├── electrical_metrics.py
 │   ├── errors.py
@@ -456,4 +622,4 @@ app/
 
 ## Próxima implementação
 
-Criar um endpoint de resumo do dashboard com última medição, indicadores do período, percentuais de conformidade e contagem de anomalias.
+Implementar o envio de medições em lote para que a ESP32 possa sincronizar registros acumulados após períodos sem conexão.

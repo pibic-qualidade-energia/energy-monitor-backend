@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7bd72686-5d2f-4d72-a985-36ea96e2f030",
     "name": "Energy Monitor API",
-    "description": "Collection da API do projeto PIBIC para cadastro de dispositivos ESP32, envio, consulta e agregação de medições de qualidade de energia.\n\nFluxo sugerido:\n1. Execute `Health da API` e `Health do banco`.\n2. Configure `admin_api_key`.\n3. Execute `Cadastrar dispositivo`; a chave retornada será salva automaticamente em `device_api_key`.\n4. Execute `Enviar medição`; a sequência é incrementada e o UUID é salvo em `measurement_id`.\n5. Use `Listar medições`, `Consultar agregações temporais` ou `Buscar medição por ID`.",
+    "description": "Collection da API do projeto PIBIC para gerenciamento de dispositivos ESP32, envio, consulta, agregação e resumo de medições de qualidade de energia.\n\nFluxo sugerido:\n1. Execute `Health da API` e `Health do banco`.\n2. Configure `admin_api_key`.\n3. Execute `Cadastrar dispositivo`; a chave retornada será salva automaticamente em `device_api_key`.\n4. Use as requisições de listagem, consulta, atualização e desativação para gerenciar a placa.\n5. Execute `Enviar medição`; a sequência é incrementada e o UUID é salvo em `measurement_id`.\n6. Use `Resumo do dashboard`, `Listar medições`, `Consultar agregações temporais` ou `Buscar medição por ID`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -88,6 +88,21 @@
     {
       "key": "timezone",
       "value": "America/Araguaina",
+      "type": "string"
+    },
+    {
+      "key": "device_search",
+      "value": "ESP32",
+      "type": "string"
+    },
+    {
+      "key": "device_is_active",
+      "value": "true",
+      "type": "string"
+    },
+    {
+      "key": "device_page_size",
+      "value": "20",
       "type": "string"
     }
   ],
@@ -270,6 +285,199 @@
               ]
             },
             "description": "Cadastra uma nova placa. Requer `X-Admin-Key`. Quando a resposta for 201, o script salva automaticamente a chave retornada em `device_api_key`."
+          },
+          "response": []
+        },
+        {
+          "name": "Listar dispositivos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Resposta paginada', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('items');",
+                  "  pm.expect(json).to.have.property('total_items');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/devices?search={{device_search}}&is_active={{device_is_active}}&page={{page}}&page_size={{device_page_size}}&sort_order=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{device_search}}"
+                },
+                {
+                  "key": "is_active",
+                  "value": "{{device_is_active}}"
+                },
+                {
+                  "key": "page",
+                  "value": "{{page}}"
+                },
+                {
+                  "key": "page_size",
+                  "value": "{{device_page_size}}"
+                },
+                {
+                  "key": "sort_order",
+                  "value": "desc"
+                }
+              ]
+            },
+            "description": "Lista dispositivos com paginação, pesquisa por identificador/nome e filtro por status."
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar dispositivo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/devices/{{device_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices",
+                "{{device_id}}"
+              ]
+            },
+            "description": "Consulta um dispositivo pelo device_id sem expor a API Key completa."
+          },
+          "response": []
+        },
+        {
+          "name": "Atualizar ou reativar dispositivo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Medidor do laboratório\",\n  \"is_active\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/devices/{{device_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices",
+                "{{device_id}}"
+              ]
+            },
+            "description": "Atualiza nome, tensão nominal ou status. Use is_active=true para reativar."
+          },
+          "response": []
+        },
+        {
+          "name": "Desativar dispositivo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Dispositivo ficou inativo', () => pm.expect(pm.response.json().is_active).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/devices/{{device_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices",
+                "{{device_id}}"
+              ]
+            },
+            "description": "Desativa logicamente o dispositivo sem apagar o cadastro ou as medições."
           },
           "response": []
         },
@@ -594,6 +802,80 @@
               ]
             },
             "description": "Consulta uma medição específica pelo UUID salvo após o envio ou após a listagem. Requer `X-Admin-Key`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Resumo do dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.test('Retorna os blocos principais do dashboard', () => {",
+                  "    pm.expect(json).to.have.property('device');",
+                  "    pm.expect(json).to.have.property('period');",
+                  "    pm.expect(json).to.have.property('latest_measurement');",
+                  "    pm.expect(json).to.have.property('indicators');",
+                  "    pm.expect(json).to.have.property('compliance');",
+                  "    pm.expect(json).to.have.property('anomalies');",
+                  "  });",
+                  "  pm.test('Retorna total de amostras e percentuais', () => {",
+                  "    pm.expect(json.indicators).to.have.property('total_samples');",
+                  "    pm.expect(json.compliance.voltage.adequate).to.have.property('percentage');",
+                  "    pm.expect(json.compliance.frequency.adequate).to.have.property('percentage');",
+                  "    pm.expect(json.anomalies).to.have.property('anomaly_count');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/dashboard/summary?device_id={{device_id}}&start_at={{start_at}}&end_at={{end_at}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{device_id}}"
+                },
+                {
+                  "key": "start_at",
+                  "value": "{{start_at}}"
+                },
+                {
+                  "key": "end_at",
+                  "value": "{{end_at}}"
+                }
+              ]
+            },
+            "description": "Retorna a última medição do dispositivo, indicadores gerais do período, percentuais de conformidade de tensão e frequência e contagem de anomalias. Se `start_at` e `end_at` forem removidos, utiliza as últimas 24 horas. Requer `X-Admin-Key`."
           },
           "response": []
         }

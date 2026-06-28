@@ -18,6 +18,8 @@ class FrequencyStatus(StrEnum):
 
 class AnomalyStatus(StrEnum):
     NOT_EVALUATED = "not_evaluated"
+    NORMAL = "normal"
+    ANOMALY = "anomaly"
 
 
 class MeasurementSortOrder(StrEnum):

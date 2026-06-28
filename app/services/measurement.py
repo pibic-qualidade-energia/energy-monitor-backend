@@ -18,6 +18,7 @@ from app.schemas.measurement import (
     MeasurementAggregateItem,
     MeasurementAggregateResponse,
     MeasurementCreate,
+    MeasurementResponse,
     MeasurementSortOrder,
     NumericAggregate,
     VoltageStatusCounts,
@@ -38,6 +39,27 @@ class MeasurementService:
         self.device_repository = DeviceRepository(db)
         self.measurement_repository = MeasurementRepository(db)
         self.settings = get_settings()
+
+    @staticmethod
+    def to_response(measurement: Measurement, device: Device) -> MeasurementResponse:
+        return MeasurementResponse(
+            id=measurement.id,
+            device_id=device.device_id,
+            sequence=measurement.sequence,
+            measured_at=measurement.measured_at,
+            voltage_rms=float(measurement.voltage_rms),
+            current_rms=float(measurement.current_rms),
+            frequency_hz=float(measurement.frequency_hz),
+            phase_angle_deg=float(measurement.phase_angle_deg),
+            power_factor=float(measurement.power_factor),
+            apparent_power_va=float(measurement.apparent_power_va),
+            active_power_w=float(measurement.active_power_w),
+            voltage_status=measurement.voltage_status,
+            frequency_status=measurement.frequency_status,
+            anomaly_status=measurement.anomaly_status,
+            firmware_version=measurement.firmware_version,
+            created_at=measurement.created_at,
+        )
 
     async def create(
         self,

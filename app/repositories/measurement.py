@@ -29,6 +29,82 @@ class MeasurementRepository:
         )
         return result.scalar_one_or_none()
 
+    async def get_latest_by_device(
+        self,
+        *,
+        device_db_id: UUID,
+    ) -> Measurement | None:
+        result = await self.db.execute(
+            select(Measurement)
+            .where(Measurement.device_id == device_db_id)
+            .order_by(Measurement.measured_at.desc(), Measurement.id.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def summarize_by_period(
+        self,
+        *,
+        device_db_id: UUID,
+        start_at: datetime,
+        end_at: datetime,
+    ) -> dict[str, Any]:
+        query = select(
+            func.count(Measurement.id).label("total_samples"),
+            func.avg(Measurement.voltage_rms).label("voltage_rms_average"),
+            func.min(Measurement.voltage_rms).label("voltage_rms_minimum"),
+            func.max(Measurement.voltage_rms).label("voltage_rms_maximum"),
+            func.avg(Measurement.current_rms).label("current_rms_average"),
+            func.min(Measurement.current_rms).label("current_rms_minimum"),
+            func.max(Measurement.current_rms).label("current_rms_maximum"),
+            func.avg(Measurement.frequency_hz).label("frequency_hz_average"),
+            func.min(Measurement.frequency_hz).label("frequency_hz_minimum"),
+            func.max(Measurement.frequency_hz).label("frequency_hz_maximum"),
+            func.avg(Measurement.power_factor).label("power_factor_average"),
+            func.min(Measurement.power_factor).label("power_factor_minimum"),
+            func.max(Measurement.power_factor).label("power_factor_maximum"),
+            func.avg(Measurement.apparent_power_va).label("apparent_power_va_average"),
+            func.min(Measurement.apparent_power_va).label("apparent_power_va_minimum"),
+            func.max(Measurement.apparent_power_va).label("apparent_power_va_maximum"),
+            func.avg(Measurement.active_power_w).label("active_power_w_average"),
+            func.min(Measurement.active_power_w).label("active_power_w_minimum"),
+            func.max(Measurement.active_power_w).label("active_power_w_maximum"),
+            func.sum(case((Measurement.voltage_status == "adequate", 1), else_=0)).label(
+                "voltage_adequate_count"
+            ),
+            func.sum(case((Measurement.voltage_status == "precarious", 1), else_=0)).label(
+                "voltage_precarious_count"
+            ),
+            func.sum(case((Measurement.voltage_status == "critical", 1), else_=0)).label(
+                "voltage_critical_count"
+            ),
+            func.sum(case((Measurement.frequency_status == "adequate", 1), else_=0)).label(
+                "frequency_adequate_count"
+            ),
+            func.sum(
+                case(
+                    (Measurement.frequency_status == "out_of_range", 1),
+                    else_=0,
+                )
+            ).label("frequency_out_of_range_count"),
+            func.sum(case((Measurement.anomaly_status == "anomaly", 1), else_=0)).label(
+                "anomaly_count"
+            ),
+            func.sum(case((Measurement.anomaly_status == "normal", 1), else_=0)).label(
+                "normal_count"
+            ),
+            func.sum(case((Measurement.anomaly_status == "not_evaluated", 1), else_=0)).label(
+                "not_evaluated_count"
+            ),
+        ).where(
+            Measurement.device_id == device_db_id,
+            Measurement.measured_at >= start_at,
+            Measurement.measured_at <= end_at,
+        )
+
+        result = await self.db.execute(query)
+        return dict(result.one()._mapping)
+
     async def get_by_id_with_device(
         self,
         measurement_id: UUID,
@@ -82,11 +158,7 @@ class MeasurementRepository:
             else (Measurement.measured_at.desc(), Measurement.id.desc())
         )
 
-        base_query = (
-            base_query.order_by(*ordering)
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
+        base_query = base_query.order_by(*ordering).offset((page - 1) * page_size).limit(page_size)
 
         rows_result = await self.db.execute(base_query)
         total_result = await self.db.execute(count_query)
@@ -140,30 +212,24 @@ class MeasurementRepository:
                 func.avg(Measurement.power_factor).label("power_factor_average"),
                 func.min(Measurement.power_factor).label("power_factor_minimum"),
                 func.max(Measurement.power_factor).label("power_factor_maximum"),
-                func.avg(Measurement.apparent_power_va).label(
-                    "apparent_power_va_average"
-                ),
-                func.min(Measurement.apparent_power_va).label(
-                    "apparent_power_va_minimum"
-                ),
-                func.max(Measurement.apparent_power_va).label(
-                    "apparent_power_va_maximum"
-                ),
+                func.avg(Measurement.apparent_power_va).label("apparent_power_va_average"),
+                func.min(Measurement.apparent_power_va).label("apparent_power_va_minimum"),
+                func.max(Measurement.apparent_power_va).label("apparent_power_va_maximum"),
                 func.avg(Measurement.active_power_w).label("active_power_w_average"),
                 func.min(Measurement.active_power_w).label("active_power_w_minimum"),
                 func.max(Measurement.active_power_w).label("active_power_w_maximum"),
-                func.sum(
-                    case((Measurement.voltage_status == "adequate", 1), else_=0)
-                ).label("voltage_adequate_count"),
-                func.sum(
-                    case((Measurement.voltage_status == "precarious", 1), else_=0)
-                ).label("voltage_precarious_count"),
-                func.sum(
-                    case((Measurement.voltage_status == "critical", 1), else_=0)
-                ).label("voltage_critical_count"),
-                func.sum(
-                    case((Measurement.frequency_status == "adequate", 1), else_=0)
-                ).label("frequency_adequate_count"),
+                func.sum(case((Measurement.voltage_status == "adequate", 1), else_=0)).label(
+                    "voltage_adequate_count"
+                ),
+                func.sum(case((Measurement.voltage_status == "precarious", 1), else_=0)).label(
+                    "voltage_precarious_count"
+                ),
+                func.sum(case((Measurement.voltage_status == "critical", 1), else_=0)).label(
+                    "voltage_critical_count"
+                ),
+                func.sum(case((Measurement.frequency_status == "adequate", 1), else_=0)).label(
+                    "frequency_adequate_count"
+                ),
                 func.sum(
                     case(
                         (Measurement.frequency_status == "out_of_range", 1),
