@@ -14,5 +14,9 @@ class DeviceInactiveError(DomainError):
     pass
 
 
+class InvalidApiKeyError(DomainError):
+    pass
+
+
 class DuplicateMeasurementError(DomainError):
     pass

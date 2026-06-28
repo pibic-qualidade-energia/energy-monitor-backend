@@ -19,5 +19,13 @@ class DeviceResponse(BaseModel):
     name: str | None
     nominal_voltage: int
     is_active: bool
+    api_key_prefix: str | None
+    api_key_created_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class DeviceCredentialsResponse(DeviceResponse):
+    api_key: str = Field(
+        description="Chave exibida apenas nesta resposta. Armazene-a no dispositivo.",
+    )

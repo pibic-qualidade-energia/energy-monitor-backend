@@ -3,12 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import require_device_api_key
 from app.db.session import get_db
 from app.schemas.measurement import MeasurementCreate, MeasurementResponse
 from app.services.errors import (
     DeviceInactiveError,
     DeviceNotFoundError,
     DuplicateMeasurementError,
+    InvalidApiKeyError,
 )
 from app.services.measurement import MeasurementService
 
@@ -23,15 +25,22 @@ router = APIRouter(prefix="/measurements", tags=["Measurements"])
 async def create_measurement(
     payload: MeasurementCreate,
     db: Annotated[AsyncSession, Depends(get_db)],
+    api_key: Annotated[str, Depends(require_device_api_key)],
 ) -> MeasurementResponse:
     service = MeasurementService(db)
 
     try:
-        measurement, device = await service.create(payload)
+        measurement, device = await service.create(payload, api_key)
     except DeviceNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Dispositivo não cadastrado.",
+        ) from exc
+    except InvalidApiKeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="API Key inválida para o dispositivo informado.",
+            headers={"WWW-Authenticate": "ApiKey"},
         ) from exc
     except DeviceInactiveError as exc:
         raise HTTPException(

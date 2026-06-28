@@ -4,24 +4,28 @@ API do projeto PIBIC para cadastrar dispositivos e receber medições de qualida
 
 ## Tecnologias
 
-- Python 3.12
-- FastAPI
-- PostgreSQL
-- SQLAlchemy assíncrono
-- Alembic
-- Docker Compose
-- Pytest
+- Python 3.12;
+- FastAPI;
+- PostgreSQL;
+- SQLAlchemy assíncrono;
+- Alembic;
+- Docker Compose;
+- Pytest.
 
 ## Funcionalidades implementadas
 
-- Health check da API e do PostgreSQL;
-- cadastro de dispositivos;
+- health check da API e do PostgreSQL;
+- cadastro protegido de dispositivos;
+- API Key exclusiva para cada placa;
+- armazenamento somente do hash da API Key;
+- rotação da chave de um dispositivo;
+- autenticação das medições pelo cabeçalho `X-API-Key`;
 - armazenamento das medições;
 - cálculo automático do fator de potência;
 - cálculo de potência aparente e potência ativa;
 - classificação da tensão de redes nominais de 220 V;
 - classificação da frequência;
-- prevenção de medições duplicadas pela combinação `device_id + sequence`;
+- prevenção de medições duplicadas por `device_id + sequence`;
 - validação obrigatória do fuso horário de `measured_at`.
 
 ## Executar o projeto
@@ -38,6 +42,19 @@ No PowerShell:
 Copy-Item .env.example .env
 ```
 
+Antes de publicar a API, altere no `.env`:
+
+```env
+ADMIN_API_KEY=uma-chave-administrativa-forte
+API_KEY_PEPPER=um-segredo-aleatorio-com-pelo-menos-32-caracteres
+```
+
+Uma forma de gerar valores seguros com Python:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
 Suba a API e o PostgreSQL:
 
 ```bash
@@ -52,17 +69,29 @@ alembic upgrade head
 
 Acesse:
 
-- API: `http://localhost:8000`
-- Swagger: `http://localhost:8000/docs`
-- Health check: `http://localhost:8000/api/v1/health`
-- Banco de dados: `http://localhost:8000/api/v1/health/database`
+- API: `http://localhost:8000`;
+- Swagger: `http://localhost:8000/docs`;
+- health check: `http://localhost:8000/api/v1/health`;
+- banco de dados: `http://localhost:8000/api/v1/health/database`.
+
+## Autenticação
+
+A API usa duas chaves diferentes:
+
+| Cabeçalho | Finalidade |
+|---|---|
+| `X-Admin-Key` | Cadastrar dispositivos e rotacionar suas chaves |
+| `X-API-Key` | Autorizar uma placa a enviar medições |
+
+No Swagger, clique em **Authorize** e informe a chave correspondente à operação.
+
+A chave da placa é gerada automaticamente e retornada apenas no cadastro ou na rotação. O banco armazena somente um hash HMAC-SHA256 da chave.
 
 ## 1. Cadastrar um dispositivo
 
-Antes de enviar medições, cadastre a placa:
-
 ```http
 POST /api/v1/devices
+X-Admin-Key: valor-de-ADMIN_API_KEY
 ```
 
 ```json
@@ -78,6 +107,7 @@ Exemplo com `curl`:
 ```bash
 curl -X POST "http://localhost:8000/api/v1/devices" \
   -H "Content-Type: application/json" \
+  -H "X-Admin-Key: local-admin-key-change-this-value" \
   -d '{
     "device_id": "ESP32-001",
     "name": "Protótipo principal",
@@ -85,10 +115,24 @@ curl -X POST "http://localhost:8000/api/v1/devices" \
   }'
 ```
 
+Resposta resumida:
+
+```json
+{
+  "device_id": "ESP32-001",
+  "api_key_prefix": "em_abcd12345",
+  "api_key_created_at": "2026-06-28T15:00:00Z",
+  "api_key": "em_chave-completa-retornada-uma-unica-vez"
+}
+```
+
+> Copie a `api_key` imediatamente. Ela não pode ser recuperada depois, apenas substituída por uma nova.
+
 ## 2. Enviar uma medição
 
 ```http
 POST /api/v1/measurements
+X-API-Key: chave-gerada-para-a-placa
 ```
 
 ```json
@@ -102,6 +146,24 @@ POST /api/v1/measurements
   "phase_angle_deg": 18.4,
   "firmware_version": "1.0.0"
 }
+```
+
+Exemplo com `curl`:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/measurements" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: em_chave-da-placa" \
+  -d '{
+    "device_id": "ESP32-001",
+    "sequence": 1,
+    "measured_at": "2026-06-28T10:30:00-03:00",
+    "voltage_rms": 221.7,
+    "current_rms": 2.35,
+    "frequency_hz": 60.02,
+    "phase_angle_deg": 18.4,
+    "firmware_version": "1.0.0"
+  }'
 ```
 
 Resposta esperada:
@@ -127,6 +189,43 @@ Resposta esperada:
 }
 ```
 
+## 3. Rotacionar a API Key de uma placa
+
+Use esta operação quando a chave tiver sido perdida ou comprometida:
+
+```http
+POST /api/v1/devices/ESP32-001/rotate-api-key
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+```bash
+curl -X POST \
+  "http://localhost:8000/api/v1/devices/ESP32-001/rotate-api-key" \
+  -H "X-Admin-Key: local-admin-key-change-this-value"
+```
+
+A chave anterior deixa de funcionar assim que a nova é gerada.
+
+### Bancos atualizados a partir da versão 0.2.0
+
+Dispositivos cadastrados antes da autenticação ficam sem chave. Execute a rota de rotação para cada um deles antes de enviar novas medições.
+
+## Exemplo no firmware ESP32
+
+A chave deve ser enviada no cabeçalho da requisição HTTP:
+
+```cpp
+HTTPClient http;
+http.begin(apiUrl);
+http.addHeader("Content-Type", "application/json");
+http.addHeader("X-API-Key", deviceApiKey);
+
+int statusCode = http.POST(jsonPayload);
+http.end();
+```
+
+Evite registrar a chave completa no monitor serial ou enviá-la dentro do JSON.
+
 ## Classificação inicial
 
 Para redes nominais de 220 V:
@@ -143,8 +242,9 @@ Para a frequência, a implementação inicial considera adequada a faixa entre `
 
 | Código | Situação |
 |---|---|
-| `404` | O dispositivo ainda não foi cadastrado |
+| `401` | Chave ausente ou inválida |
 | `403` | O dispositivo está inativo |
+| `404` | O dispositivo ainda não foi cadastrado |
 | `409` | Dispositivo duplicado ou sequência de medição repetida |
 | `422` | JSON inválido ou campo fora da faixa aceita |
 
@@ -162,10 +262,11 @@ docker compose exec api ruff check .
 
 ## Migrações
 
-A primeira migration já está criada em:
+Migrações existentes:
 
 ```text
 migrations/versions/20260628_0001_create_devices_measurements.py
+migrations/versions/20260628_0002_add_device_api_keys.py
 ```
 
 Aplicar manualmente:
@@ -189,6 +290,8 @@ app/
 │   ├── health.py
 │   └── measurements.py
 ├── core/
+│   ├── config.py
+│   └── security.py
 ├── db/
 ├── models/
 │   ├── device.py
@@ -209,4 +312,4 @@ app/
 
 ## Próxima implementação
 
-Adicionar autenticação por API Key para garantir que apenas placas cadastradas possam enviar medições.
+Criar os endpoints de consulta das medições, com paginação, filtros por dispositivo e período, para alimentar o dashboard.

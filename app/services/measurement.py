@@ -3,6 +3,8 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
+from app.core.security import ApiKeyService
 from app.models.device import Device
 from app.models.measurement import Measurement
 from app.repositories.device import DeviceRepository
@@ -13,6 +15,7 @@ from app.services.errors import (
     DeviceInactiveError,
     DeviceNotFoundError,
     DuplicateMeasurementError,
+    InvalidApiKeyError,
 )
 
 
@@ -21,11 +24,22 @@ class MeasurementService:
         self.db = db
         self.device_repository = DeviceRepository(db)
         self.measurement_repository = MeasurementRepository(db)
+        self.settings = get_settings()
 
-    async def create(self, payload: MeasurementCreate) -> tuple[Measurement, Device]:
+    async def create(
+        self,
+        payload: MeasurementCreate,
+        api_key: str,
+    ) -> tuple[Measurement, Device]:
         device = await self.device_repository.get_by_device_id(payload.device_id)
         if device is None:
             raise DeviceNotFoundError
+        if not ApiKeyService.verify(
+            api_key,
+            device.api_key_hash,
+            self.settings.api_key_pepper,
+        ):
+            raise InvalidApiKeyError
         if not device.is_active:
             raise DeviceInactiveError
 

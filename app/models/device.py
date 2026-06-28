@@ -45,6 +45,12 @@ class Device(Base):
         default=True,
         server_default=text("true"),
     )
+    api_key_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    api_key_prefix: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    api_key_created_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
