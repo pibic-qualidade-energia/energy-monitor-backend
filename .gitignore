@@ -1,102 +1,22 @@
-# ===== Python =====
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-pip-log.txt
-pip-delete-this-directory.txt
-
-# ===== Virtual Environments =====
+.pytest_cache/
+.ruff_cache/
 .venv/
 venv/
-env/
-ENV/
-.env
-.env.local
-.env.*.local
 
-# ===== IDEs =====
+# Configuração local
+.env
+
+# IDEs
 .vscode/
 .idea/
-*.swp
-*.swo
-*~
-*.iml
-.project
-.pydevproject
-.settings/
-*.sublime-project
-*.sublime-workspace
 
-# ===== Testing & Coverage =====
-.pytest_cache/
-.coverage
-.coverage.*
-htmlcov/
-.tox/
-.hypothesis/
-*.cover
-.pytest_tmp/
-
-# ===== Code Quality =====
-.ruff_cache/
-.mypy_cache/
-.dmypy.json
-dmypy.json
-
-# ===== Database =====
-*.db
-*.sqlite
-*.sqlite3
-instance/
-
-# ===== Sistema Operacional =====
+# Sistema operacional
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
-*.lnk
 
-# ===== Logs =====
-*.log
-logs/
-*.pot
-
-# ===== OS Files =====
-.AppleDouble
-.LSOverride
-
-# ===== Docker =====
-.dockerignore
-
-# ===== Documentação gerada =====
-site/
-docs/build/
-
-# ===== Temporários =====
-tmp/
-temp/
-*.tmp
-*.bak
-*.swp
-*~
+# Cobertura
+.coverage
+htmlcov/
