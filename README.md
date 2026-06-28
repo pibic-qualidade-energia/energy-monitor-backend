@@ -26,7 +26,15 @@ API do projeto PIBIC para cadastrar dispositivos e receber medições de qualida
 - classificação da tensão de redes nominais de 220 V;
 - classificação da frequência;
 - prevenção de medições duplicadas por `device_id + sequence`;
-- validação obrigatória do fuso horário de `measured_at`.
+- validação obrigatória do fuso horário de `measured_at`;
+- consulta paginada de medições;
+- filtros por dispositivo e período;
+- ordenação cronológica crescente ou decrescente;
+- consulta individual de uma medição por UUID;
+- índice composto para acelerar consultas por dispositivo e data;
+- agregações temporais por 10 minutos, hora e dia;
+- médias, mínimos, máximos e contagem de estados para os gráficos do dashboard;
+- alinhamento dos intervalos por fuso horário IANA.
 
 ## Executar o projeto
 
@@ -80,7 +88,7 @@ A API usa duas chaves diferentes:
 
 | Cabeçalho | Finalidade |
 |---|---|
-| `X-Admin-Key` | Cadastrar dispositivos e rotacionar suas chaves |
+| `X-Admin-Key` | Gerenciar dispositivos e consultar medições |
 | `X-API-Key` | Autorizar uma placa a enviar medições |
 
 No Swagger, clique em **Authorize** e informe a chave correspondente à operação.
@@ -210,6 +218,141 @@ A chave anterior deixa de funcionar assim que a nova é gerada.
 
 Dispositivos cadastrados antes da autenticação ficam sem chave. Execute a rota de rotação para cada um deles antes de enviar novas medições.
 
+## 4. Consultar medições
+
+A consulta é protegida por `X-Admin-Key` e retorna os registros paginados.
+
+```http
+GET /api/v1/measurements
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+Parâmetros disponíveis:
+
+| Parâmetro | Obrigatório | Descrição |
+|---|---:|---|
+| `device_id` | não | Filtra pelo identificador externo da placa |
+| `start_at` | não | Início inclusivo do período em ISO 8601 com fuso |
+| `end_at` | não | Fim inclusivo do período em ISO 8601 com fuso |
+| `page` | não | Página, iniciando em `1` |
+| `page_size` | não | Registros por página, de `1` até `100` |
+| `sort_order` | não | `asc` ou `desc`; padrão `desc` |
+
+Exemplo:
+
+```bash
+curl -G "http://localhost:8000/api/v1/measurements" \
+  -H "X-Admin-Key: local-admin-key-change-this-value" \
+  --data-urlencode "device_id=ESP32-001" \
+  --data-urlencode "start_at=2026-06-01T00:00:00-03:00" \
+  --data-urlencode "end_at=2026-06-30T23:59:59-03:00" \
+  --data-urlencode "page=1" \
+  --data-urlencode "page_size=50" \
+  --data-urlencode "sort_order=desc"
+```
+
+Resposta resumida:
+
+```json
+{
+  "items": [],
+  "page": 1,
+  "page_size": 50,
+  "total_items": 0,
+  "total_pages": 0,
+  "has_next": false,
+  "has_previous": false
+}
+```
+
+Datas sem fuso horário são rejeitadas. Quando os dois limites forem enviados, `start_at` não pode ser posterior a `end_at`.
+
+## 5. Consultar agregações temporais
+
+A rota abaixo prepara os dados para gráficos, reduzindo várias medições brutas em janelas de tempo.
+
+```http
+GET /api/v1/measurements/aggregates
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+Parâmetros:
+
+| Parâmetro | Obrigatório | Descrição |
+|---|---:|---|
+| `device_id` | sim | Identificador externo da placa |
+| `start_at` | sim | Início inclusivo em ISO 8601 com fuso |
+| `end_at` | sim | Fim inclusivo em ISO 8601 com fuso |
+| `interval` | não | `10m`, `1h` ou `1d`; padrão `10m` |
+| `timezone` | não | Fuso IANA para alinhar os intervalos; padrão `America/Araguaina` |
+
+Exemplo:
+
+```bash
+curl -G "http://localhost:8000/api/v1/measurements/aggregates" \
+  -H "X-Admin-Key: local-admin-key-change-this-value" \
+  --data-urlencode "device_id=ESP32-001" \
+  --data-urlencode "start_at=2026-06-01T00:00:00-03:00" \
+  --data-urlencode "end_at=2026-06-30T23:59:59-03:00" \
+  --data-urlencode "interval=1h" \
+  --data-urlencode "timezone=America/Araguaina"
+```
+
+Cada item retorna:
+
+- início e fim da janela;
+- quantidade de amostras;
+- média, mínimo e máximo de tensão, corrente, frequência, fator de potência, potência aparente e potência ativa;
+- quantidade de leituras de tensão adequada, precária e crítica;
+- quantidade de leituras de frequência adequada e fora da faixa.
+
+Resposta resumida:
+
+```json
+{
+  "device_id": "ESP32-001",
+  "interval": "1h",
+  "timezone": "America/Araguaina",
+  "start_at": "2026-06-01T00:00:00-03:00",
+  "end_at": "2026-06-30T23:59:59-03:00",
+  "total_buckets": 1,
+  "total_samples": 240,
+  "items": [
+    {
+      "bucket_start": "2026-06-01T03:00:00Z",
+      "bucket_end": "2026-06-01T04:00:00Z",
+      "sample_count": 240,
+      "voltage_rms": {
+        "average": 220.7,
+        "minimum": 218.9,
+        "maximum": 222.1
+      },
+      "voltage_status_counts": {
+        "adequate": 238,
+        "precarious": 2,
+        "critical": 0
+      }
+    }
+  ]
+}
+```
+
+Intervalos diários respeitam o fuso informado. Um fuso inválido retorna `422`.
+
+## 6. Consultar uma medição por ID
+
+```http
+GET /api/v1/measurements/{measurement_id}
+X-Admin-Key: valor-de-ADMIN_API_KEY
+```
+
+Exemplo:
+
+```bash
+curl "http://localhost:8000/api/v1/measurements/d0ee9784-30b7-4ef3-b75e-50ae3dc7ef96" \
+  -H "X-Admin-Key: local-admin-key-change-this-value"
+```
+
 ## Exemplo no firmware ESP32
 
 A chave deve ser enviada no cabeçalho da requisição HTTP:
@@ -244,7 +387,7 @@ Para a frequência, a implementação inicial considera adequada a faixa entre `
 |---|---|
 | `401` | Chave ausente ou inválida |
 | `403` | O dispositivo está inativo |
-| `404` | O dispositivo ainda não foi cadastrado |
+| `404` | Dispositivo ou medição não encontrada |
 | `409` | Dispositivo duplicado ou sequência de medição repetida |
 | `422` | JSON inválido ou campo fora da faixa aceita |
 
@@ -267,6 +410,7 @@ Migrações existentes:
 ```text
 migrations/versions/20260628_0001_create_devices_measurements.py
 migrations/versions/20260628_0002_add_device_api_keys.py
+migrations/versions/20260628_0003_add_measurement_query_index.py
 ```
 
 Aplicar manualmente:
@@ -312,4 +456,4 @@ app/
 
 ## Próxima implementação
 
-Criar os endpoints de consulta das medições, com paginação, filtros por dispositivo e período, para alimentar o dashboard.
+Criar um endpoint de resumo do dashboard com última medição, indicadores do período, percentuais de conformidade e contagem de anomalias.

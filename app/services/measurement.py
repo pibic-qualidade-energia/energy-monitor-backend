@@ -1,4 +1,6 @@
+from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,13 +11,24 @@ from app.models.device import Device
 from app.models.measurement import Measurement
 from app.repositories.device import DeviceRepository
 from app.repositories.measurement import MeasurementRepository
-from app.schemas.measurement import AnomalyStatus, MeasurementCreate
+from app.schemas.measurement import (
+    AggregationInterval,
+    AnomalyStatus,
+    FrequencyStatusCounts,
+    MeasurementAggregateItem,
+    MeasurementAggregateResponse,
+    MeasurementCreate,
+    MeasurementSortOrder,
+    NumericAggregate,
+    VoltageStatusCounts,
+)
 from app.services.electrical_metrics import ElectricalMetricsService
 from app.services.errors import (
     DeviceInactiveError,
     DeviceNotFoundError,
     DuplicateMeasurementError,
     InvalidApiKeyError,
+    MeasurementNotFoundError,
 )
 
 
@@ -82,3 +95,92 @@ class MeasurementService:
             raise DuplicateMeasurementError from exc
 
         return measurement, device
+
+    async def list(
+        self,
+        *,
+        device_id: str | None,
+        start_at: datetime | None,
+        end_at: datetime | None,
+        page: int,
+        page_size: int,
+        sort_order: MeasurementSortOrder,
+    ) -> tuple[list[tuple[Measurement, Device]], int]:
+        return await self.measurement_repository.list_with_devices(
+            device_id=device_id,
+            start_at=start_at,
+            end_at=end_at,
+            page=page,
+            page_size=page_size,
+            sort_order=sort_order,
+        )
+
+    async def aggregate(
+        self,
+        *,
+        device_id: str,
+        start_at: datetime,
+        end_at: datetime,
+        interval: AggregationInterval,
+        timezone_name: str,
+    ) -> MeasurementAggregateResponse:
+        device = await self.device_repository.get_by_device_id(device_id)
+        if device is None:
+            raise DeviceNotFoundError
+
+        rows = await self.measurement_repository.aggregate_by_period(
+            device_db_id=device.id,
+            start_at=start_at,
+            end_at=end_at,
+            interval=interval,
+            timezone_name=timezone_name,
+        )
+
+        items = [
+            MeasurementAggregateItem(
+                bucket_start=row["bucket_start"],
+                bucket_end=row["bucket_end"],
+                sample_count=int(row["sample_count"]),
+                voltage_rms=self._numeric_aggregate(row, "voltage_rms"),
+                current_rms=self._numeric_aggregate(row, "current_rms"),
+                frequency_hz=self._numeric_aggregate(row, "frequency_hz"),
+                power_factor=self._numeric_aggregate(row, "power_factor"),
+                apparent_power_va=self._numeric_aggregate(row, "apparent_power_va"),
+                active_power_w=self._numeric_aggregate(row, "active_power_w"),
+                voltage_status_counts=VoltageStatusCounts(
+                    adequate=int(row["voltage_adequate_count"]),
+                    precarious=int(row["voltage_precarious_count"]),
+                    critical=int(row["voltage_critical_count"]),
+                ),
+                frequency_status_counts=FrequencyStatusCounts(
+                    adequate=int(row["frequency_adequate_count"]),
+                    out_of_range=int(row["frequency_out_of_range_count"]),
+                ),
+            )
+            for row in rows
+        ]
+
+        return MeasurementAggregateResponse(
+            device_id=device.device_id,
+            interval=interval,
+            timezone=timezone_name,
+            start_at=start_at,
+            end_at=end_at,
+            total_buckets=len(items),
+            total_samples=sum(item.sample_count for item in items),
+            items=items,
+        )
+
+    @staticmethod
+    def _numeric_aggregate(row: dict[str, object], prefix: str) -> NumericAggregate:
+        return NumericAggregate(
+            average=float(row[f"{prefix}_average"]),
+            minimum=float(row[f"{prefix}_minimum"]),
+            maximum=float(row[f"{prefix}_maximum"]),
+        )
+
+    async def get_by_id(self, measurement_id: UUID) -> tuple[Measurement, Device]:
+        result = await self.measurement_repository.get_by_id_with_device(measurement_id)
+        if result is None:
+            raise MeasurementNotFoundError
+        return result

@@ -20,3 +20,7 @@ class InvalidApiKeyError(DomainError):
 
 class DuplicateMeasurementError(DomainError):
     pass
+
+
+class MeasurementNotFoundError(DomainError):
+    pass

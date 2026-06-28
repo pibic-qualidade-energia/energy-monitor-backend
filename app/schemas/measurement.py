@@ -20,6 +20,17 @@ class AnomalyStatus(StrEnum):
     NOT_EVALUATED = "not_evaluated"
 
 
+class MeasurementSortOrder(StrEnum):
+    ASC = "asc"
+    DESC = "desc"
+
+
+class AggregationInterval(StrEnum):
+    TEN_MINUTES = "10m"
+    HOUR = "1h"
+    DAY = "1d"
+
+
 class MeasurementCreate(BaseModel):
     device_id: str = Field(min_length=3, max_length=100)
     sequence: int = Field(ge=0)
@@ -57,3 +68,55 @@ class MeasurementResponse(BaseModel):
     anomaly_status: AnomalyStatus
     firmware_version: str | None
     created_at: datetime
+
+
+class MeasurementPageResponse(BaseModel):
+    items: list[MeasurementResponse]
+    page: int
+    page_size: int
+    total_items: int
+    total_pages: int
+    has_next: bool
+    has_previous: bool
+
+
+class NumericAggregate(BaseModel):
+    average: float
+    minimum: float
+    maximum: float
+
+
+class VoltageStatusCounts(BaseModel):
+    adequate: int
+    precarious: int
+    critical: int
+
+
+class FrequencyStatusCounts(BaseModel):
+    adequate: int
+    out_of_range: int
+
+
+class MeasurementAggregateItem(BaseModel):
+    bucket_start: datetime
+    bucket_end: datetime
+    sample_count: int
+    voltage_rms: NumericAggregate
+    current_rms: NumericAggregate
+    frequency_hz: NumericAggregate
+    power_factor: NumericAggregate
+    apparent_power_va: NumericAggregate
+    active_power_w: NumericAggregate
+    voltage_status_counts: VoltageStatusCounts
+    frequency_status_counts: FrequencyStatusCounts
+
+
+class MeasurementAggregateResponse(BaseModel):
+    device_id: str
+    interval: AggregationInterval
+    timezone: str
+    start_at: datetime
+    end_at: datetime
+    total_buckets: int
+    total_samples: int
+    items: list[MeasurementAggregateItem]

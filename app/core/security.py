@@ -22,7 +22,7 @@ _device_api_key_scheme = APIKeyHeader(
 _admin_api_key_scheme = APIKeyHeader(
     name=ADMIN_API_KEY_HEADER,
     scheme_name="AdminApiKey",
-    description="Chave administrativa usada para cadastrar dispositivos e rotacionar chaves.",
+    description="Chave administrativa usada para gerenciar dispositivos e consultar medições.",
     auto_error=False,
 )
 

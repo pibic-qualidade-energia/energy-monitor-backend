@@ -1,0 +1,603 @@
+{
+  "info": {
+    "_postman_id": "7bd72686-5d2f-4d72-a985-36ea96e2f030",
+    "name": "Energy Monitor API",
+    "description": "Collection da API do projeto PIBIC para cadastro de dispositivos ESP32, envio, consulta e agregação de medições de qualidade de energia.\n\nFluxo sugerido:\n1. Execute `Health da API` e `Health do banco`.\n2. Configure `admin_api_key`.\n3. Execute `Cadastrar dispositivo`; a chave retornada será salva automaticamente em `device_api_key`.\n4. Execute `Enviar medição`; a sequência é incrementada e o UUID é salvo em `measurement_id`.\n5. Use `Listar medições`, `Consultar agregações temporais` ou `Buscar medição por ID`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Mantém valores mínimos para que a collection funcione logo após a importação.",
+          "if (!pm.collectionVariables.get('base_url')) pm.collectionVariables.set('base_url', 'http://localhost:8000');",
+          "if (!pm.collectionVariables.get('device_id')) pm.collectionVariables.set('device_id', 'ESP32-001');",
+          "if (!pm.collectionVariables.get('sequence')) pm.collectionVariables.set('sequence', '1');"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "admin_api_key",
+      "value": "dev-admin-key-change-me",
+      "type": "string"
+    },
+    {
+      "key": "device_api_key",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "device_id",
+      "value": "ESP32-001",
+      "type": "string"
+    },
+    {
+      "key": "sequence",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "firmware_version",
+      "value": "1.0.0",
+      "type": "string"
+    },
+    {
+      "key": "measured_at",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "measurement_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "page",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "page_size",
+      "value": "50",
+      "type": "string"
+    },
+    {
+      "key": "start_at",
+      "value": "2026-06-01T00:00:00-03:00",
+      "type": "string"
+    },
+    {
+      "key": "end_at",
+      "value": "2026-06-30T23:59:59-03:00",
+      "type": "string"
+    },
+    {
+      "key": "aggregation_interval",
+      "value": "10m",
+      "type": "string"
+    },
+    {
+      "key": "timezone",
+      "value": "America/Araguaina",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Geral",
+      "item": [
+        {
+          "name": "Informações da API",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                ""
+              ]
+            },
+            "description": "Retorna o nome da aplicação e os caminhos da documentação e do health check."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Retorna os caminhos principais', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('application');",
+                  "  pm.expect(json).to.have.property('documentation', '/docs');",
+                  "  pm.expect(json).to.have.property('health', '/api/v1/health');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Saúde",
+      "item": [
+        {
+          "name": "Health da API",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            },
+            "description": "Verifica se a aplicação está respondendo."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('API saudável', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.status).to.eql('ok');",
+                  "  pm.expect(json.application).to.eql('Energy Monitor API');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Health do banco",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/health/database",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health",
+                "database"
+              ]
+            },
+            "description": "Executa uma consulta simples para verificar a conexão com o PostgreSQL."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Banco conectado', () => {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.status).to.eql('ok');",
+                  "  pm.expect(json.database).to.eql('connected');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Dispositivos",
+      "item": [
+        {
+          "name": "Cadastrar dispositivo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Cadastro processado', () => pm.expect([201, 409]).to.include(pm.response.code));",
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('device_api_key', json.api_key);",
+                  "  pm.collectionVariables.set('device_id', json.device_id);",
+                  "  console.log('API Key do dispositivo salva em device_api_key.');",
+                  "}",
+                  "if (pm.response.code === 409) {",
+                  "  console.warn('O dispositivo já existe. Use a rota de rotação para obter uma nova API Key.');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{device_id}}\",\n  \"name\": \"Protótipo principal\",\n  \"nominal_voltage\": 220\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/devices",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices"
+              ]
+            },
+            "description": "Cadastra uma nova placa. Requer `X-Admin-Key`. Quando a resposta for 201, o script salva automaticamente a chave retornada em `device_api_key`."
+          },
+          "response": []
+        },
+        {
+          "name": "Rotacionar API Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.collectionVariables.set('device_api_key', json.api_key);",
+                  "  pm.collectionVariables.set('device_id', json.device_id);",
+                  "  console.log('Nova API Key salva em device_api_key.');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/devices/{{device_id}}/rotate-api-key",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "devices",
+                "{{device_id}}",
+                "rotate-api-key"
+              ]
+            },
+            "description": "Gera uma nova chave para o dispositivo. A chave antiga é invalidada. A nova chave é salva automaticamente em `device_api_key`."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Medições",
+      "item": [
+        {
+          "name": "Enviar medição",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Gera o horário atual em ISO 8601 com UTC, que já contém fuso horário.",
+                  "pm.collectionVariables.set('measured_at', new Date().toISOString());",
+                  "if (!pm.collectionVariables.get('sequence')) {",
+                  "  pm.collectionVariables.set('sequence', '1');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Medição criada', () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  pm.test('Cálculos elétricos retornados', () => {",
+                  "    pm.expect(json).to.have.property('power_factor');",
+                  "    pm.expect(json).to.have.property('apparent_power_va');",
+                  "    pm.expect(json).to.have.property('active_power_w');",
+                  "    pm.expect(json).to.have.property('voltage_status');",
+                  "    pm.expect(json).to.have.property('frequency_status');",
+                  "  });",
+                  "  pm.collectionVariables.set('measurement_id', json.id);",
+                  "  const current = Number(pm.collectionVariables.get('sequence') || 1);",
+                  "  pm.collectionVariables.set('sequence', String(current + 1));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-API-Key",
+                "value": "{{device_api_key}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{device_id}}\",\n  \"sequence\": {{sequence}},\n  \"measured_at\": \"{{measured_at}}\",\n  \"voltage_rms\": 221.7,\n  \"current_rms\": 2.35,\n  \"frequency_hz\": 60.02,\n  \"phase_angle_deg\": 18.4,\n  \"firmware_version\": \"{{firmware_version}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/measurements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "measurements"
+              ]
+            },
+            "description": "Envia uma medição autenticada pela API Key da placa. O horário atual é preenchido antes da requisição e a variável `sequence` é incrementada após cada sucesso."
+          },
+          "response": []
+        },
+        {
+          "name": "Listar medições",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.test('Resposta paginada', () => {",
+                  "    pm.expect(json).to.have.property('items');",
+                  "    pm.expect(json).to.have.property('page');",
+                  "    pm.expect(json).to.have.property('page_size');",
+                  "    pm.expect(json).to.have.property('total_items');",
+                  "    pm.expect(json).to.have.property('total_pages');",
+                  "  });",
+                  "  if (json.items.length > 0) pm.collectionVariables.set('measurement_id', json.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/measurements?device_id={{device_id}}&page={{page}}&page_size={{page_size}}&sort_order=desc",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "measurements"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{device_id}}"
+                },
+                {
+                  "key": "start_at",
+                  "value": "{{start_at}}",
+                  "disabled": true
+                },
+                {
+                  "key": "end_at",
+                  "value": "{{end_at}}",
+                  "disabled": true
+                },
+                {
+                  "key": "page",
+                  "value": "{{page}}"
+                },
+                {
+                  "key": "page_size",
+                  "value": "{{page_size}}"
+                },
+                {
+                  "key": "sort_order",
+                  "value": "desc"
+                }
+              ]
+            },
+            "description": "Lista medições com paginação. Os filtros de período estão desabilitados inicialmente; ative-os no Postman quando necessário. Requer `X-Admin-Key`."
+          },
+          "response": []
+        },
+        {
+          "name": "Consultar agregações temporais",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.test('Retorna série temporal agregada', () => {",
+                  "    pm.expect(json).to.have.property('device_id');",
+                  "    pm.expect(json).to.have.property('interval');",
+                  "    pm.expect(json).to.have.property('total_buckets');",
+                  "    pm.expect(json).to.have.property('total_samples');",
+                  "    pm.expect(json.items).to.be.an('array');",
+                  "  });",
+                  "  if (json.items.length > 0) {",
+                  "    pm.test('Bucket contém estatísticas para o dashboard', () => {",
+                  "      const bucket = json.items[0];",
+                  "      pm.expect(bucket).to.have.property('sample_count');",
+                  "      pm.expect(bucket).to.have.property('voltage_rms');",
+                  "      pm.expect(bucket.voltage_rms).to.have.property('average');",
+                  "      pm.expect(bucket).to.have.property('voltage_status_counts');",
+                  "    });",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/measurements/aggregates?device_id={{device_id}}&start_at={{start_at}}&end_at={{end_at}}&interval={{aggregation_interval}}&timezone={{timezone}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "measurements",
+                "aggregates"
+              ],
+              "query": [
+                {
+                  "key": "device_id",
+                  "value": "{{device_id}}"
+                },
+                {
+                  "key": "start_at",
+                  "value": "{{start_at}}"
+                },
+                {
+                  "key": "end_at",
+                  "value": "{{end_at}}"
+                },
+                {
+                  "key": "interval",
+                  "value": "{{aggregation_interval}}"
+                },
+                {
+                  "key": "timezone",
+                  "value": "{{timezone}}"
+                }
+              ]
+            },
+            "description": "Agrupa as medições em janelas de 10 minutos, uma hora ou um dia. Retorna média, mínimo, máximo e contagens de conformidade para os gráficos do dashboard. Requer `X-Admin-Key`."
+          },
+          "response": []
+        },
+        {
+          "name": "Buscar medição por ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.test('Retorna a medição solicitada', () => pm.expect(json.id).to.eql(pm.collectionVariables.get('measurement_id')));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Admin-Key",
+                "value": "{{admin_api_key}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/measurements/{{measurement_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "measurements",
+                "{{measurement_id}}"
+              ]
+            },
+            "description": "Consulta uma medição específica pelo UUID salvo após o envio ou após a listagem. Requer `X-Admin-Key`."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

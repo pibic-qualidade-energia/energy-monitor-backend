@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     Numeric,
     String,
     UniqueConstraint,
@@ -28,6 +29,11 @@ if TYPE_CHECKING:
 class Measurement(Base):
     __tablename__ = "measurements"
     __table_args__ = (
+        Index(
+            "ix_measurements_device_measured_at",
+            "device_id",
+            "measured_at",
+        ),
         UniqueConstraint(
             "device_id",
             "sequence",

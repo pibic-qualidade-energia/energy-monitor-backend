@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     """Configurações carregadas das variáveis de ambiente e do arquivo .env."""
 
     app_name: str = "Energy Monitor API"
-    app_version: str = "0.3.0"
+    app_version: str = "0.5.0"
     environment: Literal["development", "test", "production"] = "development"
     api_v1_prefix: str = "/api/v1"
     database_url: str = "postgresql+asyncpg://energy_monitor:energy_monitor@db:5432/energy_monitor"
