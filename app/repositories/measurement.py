@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import DateTime, case, func, literal, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.device import Device
@@ -248,6 +249,39 @@ class MeasurementRepository:
 
         result = await self.db.execute(query)
         return [dict(row._mapping) for row in result.all()]
+
+    async def get_by_device_and_sequences(
+        self,
+        *,
+        device_id: UUID,
+        sequences: list[int],
+    ) -> list[Measurement]:
+        if not sequences:
+            return []
+
+        result = await self.db.execute(
+            select(Measurement).where(
+                Measurement.device_id == device_id,
+                Measurement.sequence.in_(sequences),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def create_many_ignore_conflicts(
+        self,
+        rows: list[dict[str, Any]],
+    ) -> list[Measurement]:
+        if not rows:
+            return []
+
+        statement = (
+            insert(Measurement)
+            .values(rows)
+            .on_conflict_do_nothing(constraint="uq_measurements_device_sequence")
+            .returning(Measurement)
+        )
+        result = await self.db.execute(statement)
+        return list(result.scalars().all())
 
     async def create(
         self,

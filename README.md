@@ -24,6 +24,7 @@ API do projeto PIBIC para cadastrar dispositivos e receber medições de qualida
 - rotação da chave de um dispositivo;
 - autenticação das medições pelo cabeçalho `X-API-Key`;
 - armazenamento das medições;
+- sincronização idempotente de até 500 medições por lote;
 - cálculo automático do fator de potência;
 - cálculo de potência aparente e potência ativa;
 - classificação da tensão de redes nominais de 220 V;
@@ -292,7 +293,101 @@ Resposta esperada:
 }
 ```
 
-## 8. Consultar medições
+## 8. Sincronizar medições em lote
+
+Quando a ESP32 estiver sem internet, ela pode manter as medições em uma fila local e sincronizá-las quando a conexão retornar.
+
+```http
+POST /api/v1/measurements/batch
+X-API-Key: chave-gerada-para-a-placa
+```
+
+```json
+{
+  "device_id": "ESP32-001",
+  "measurements": [
+    {
+      "sequence": 100,
+      "measured_at": "2026-06-28T10:30:00-03:00",
+      "voltage_rms": 221.7,
+      "current_rms": 2.35,
+      "frequency_hz": 60.02,
+      "phase_angle_deg": 18.4,
+      "firmware_version": "1.0.0"
+    },
+    {
+      "sequence": 101,
+      "measured_at": "2026-06-28T10:30:15-03:00",
+      "voltage_rms": 220.9,
+      "current_rms": 2.28,
+      "frequency_hz": 60.01,
+      "phase_angle_deg": 17.9,
+      "firmware_version": "1.0.0"
+    }
+  ]
+}
+```
+
+O lote aceita de `1` até `500` medições do mesmo dispositivo. Cada `sequence` deve aparecer apenas uma vez dentro do JSON.
+
+A operação é idempotente. Caso uma sequência já esteja armazenada, ela não é inserida novamente e retorna o status `duplicate`, sem causar falha no restante do lote. Isso permite repetir uma sincronização quando a placa não souber se a resposta anterior chegou.
+
+Resposta resumida:
+
+```json
+{
+  "device_id": "ESP32-001",
+  "received_count": 2,
+  "created_count": 1,
+  "duplicate_count": 1,
+  "items": [
+    {
+      "sequence": 100,
+      "status": "duplicate",
+      "measurement": {
+        "id": "d0ee9784-30b7-4ef3-b75e-50ae3dc7ef96",
+        "device_id": "ESP32-001",
+        "sequence": 100
+      }
+    },
+    {
+      "sequence": 101,
+      "status": "created",
+      "measurement": {
+        "id": "e2dc5593-7d09-48ac-9b16-8943f147c3ce",
+        "device_id": "ESP32-001",
+        "sequence": 101
+      }
+    }
+  ]
+}
+```
+
+A placa pode remover da fila local os itens com status `created` ou `duplicate`, pois nos dois casos a medição já está preservada no servidor.
+
+Exemplo com `curl`:
+
+```bash
+curl -X POST "http://localhost:8000/api/v1/measurements/batch" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: em_chave-da-placa" \
+  -d '{
+    "device_id": "ESP32-001",
+    "measurements": [
+      {
+        "sequence": 100,
+        "measured_at": "2026-06-28T10:30:00-03:00",
+        "voltage_rms": 221.7,
+        "current_rms": 2.35,
+        "frequency_hz": 60.02,
+        "phase_angle_deg": 18.4,
+        "firmware_version": "1.0.0"
+      }
+    ]
+  }'
+```
+
+## 9. Consultar medições
 
 A consulta é protegida por `X-Admin-Key` e retorna os registros paginados.
 
@@ -341,7 +436,7 @@ Resposta resumida:
 
 Datas sem fuso horário são rejeitadas. Quando os dois limites forem enviados, `start_at` não pode ser posterior a `end_at`.
 
-## 9. Consultar agregações temporais
+## 10. Consultar agregações temporais
 
 A rota abaixo prepara os dados para gráficos, reduzindo várias medições brutas em janelas de tempo.
 
@@ -413,7 +508,7 @@ Resposta resumida:
 
 Intervalos diários respeitam o fuso informado. Um fuso inválido retorna `422`.
 
-## 10. Consultar o resumo do dashboard
+## 11. Consultar o resumo do dashboard
 
 A rota reúne, em uma única resposta, os principais dados necessários para os cards e indicadores do dashboard.
 
@@ -501,7 +596,7 @@ Resposta resumida:
 
 Enquanto o modelo de Machine Learning não for integrado, as novas medições permanecem com `anomaly_status` igual a `not_evaluated`. Por isso, a contagem de anomalias será zero e a cobertura de avaliação também será zero.
 
-## 11. Consultar uma medição por ID
+## 12. Consultar uma medição por ID
 
 ```http
 GET /api/v1/measurements/{measurement_id}
@@ -551,7 +646,7 @@ Para a frequência, a implementação inicial considera adequada a faixa entre `
 | `401` | Chave ausente ou inválida |
 | `403` | O dispositivo está inativo |
 | `404` | Dispositivo ou medição não encontrada |
-| `409` | Dispositivo duplicado ou sequência de medição repetida |
+| `409` | Dispositivo duplicado ou sequência repetida no envio individual |
 | `422` | JSON inválido ou campo fora da faixa aceita |
 
 ## Testar
@@ -620,6 +715,15 @@ app/
 └── main.py
 ```
 
-## Próxima implementação
+## Situação do MVP
 
-Implementar o envio de medições em lote para que a ESP32 possa sincronizar registros acumulados após períodos sem conexão.
+Com o envio em lote, o núcleo planejado da API está concluído: cadastro e autenticação das placas, coleta individual e offline, consultas, agregações e resumo para o dashboard.
+
+As próximas etapas deixam de ser novos endpoints essenciais e passam a ser validação e entrega do sistema:
+
+1. integrar o firmware real da ESP32;
+2. testar perda de conexão, reenvio e sincronização da fila local;
+3. executar testes de carga e revisar logs;
+4. configurar HTTPS, CORS, backup e segredos de produção;
+5. realizar o deploy;
+6. coletar dados reais e integrar o modelo de Machine Learning.

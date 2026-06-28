@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class VoltageStatus(StrEnum):
@@ -33,8 +33,12 @@ class AggregationInterval(StrEnum):
     DAY = "1d"
 
 
-class MeasurementCreate(BaseModel):
-    device_id: str = Field(min_length=3, max_length=100)
+class MeasurementBatchItemStatus(StrEnum):
+    CREATED = "created"
+    DUPLICATE = "duplicate"
+
+
+class MeasurementPayloadBase(BaseModel):
     sequence: int = Field(ge=0)
     measured_at: datetime
     voltage_rms: float = Field(ge=0, le=1000)
@@ -49,6 +53,26 @@ class MeasurementCreate(BaseModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("measured_at deve conter o fuso horário.")
         return value
+
+
+class MeasurementCreate(MeasurementPayloadBase):
+    device_id: str = Field(min_length=3, max_length=100)
+
+
+class MeasurementBatchItem(MeasurementPayloadBase):
+    pass
+
+
+class MeasurementBatchCreate(BaseModel):
+    device_id: str = Field(min_length=3, max_length=100)
+    measurements: list[MeasurementBatchItem] = Field(min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def sequences_must_be_unique(self) -> "MeasurementBatchCreate":
+        sequences = [measurement.sequence for measurement in self.measurements]
+        if len(sequences) != len(set(sequences)):
+            raise ValueError("Cada sequence deve aparecer apenas uma vez no lote.")
+        return self
 
 
 class MeasurementResponse(BaseModel):
@@ -70,6 +94,20 @@ class MeasurementResponse(BaseModel):
     anomaly_status: AnomalyStatus
     firmware_version: str | None
     created_at: datetime
+
+
+class MeasurementBatchItemResponse(BaseModel):
+    sequence: int
+    status: MeasurementBatchItemStatus
+    measurement: MeasurementResponse
+
+
+class MeasurementBatchResponse(BaseModel):
+    device_id: str
+    received_count: int
+    created_count: int
+    duplicate_count: int
+    items: list[MeasurementBatchItemResponse]
 
 
 class MeasurementPageResponse(BaseModel):

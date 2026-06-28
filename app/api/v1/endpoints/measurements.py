@@ -12,6 +12,8 @@ from app.db.session import get_db
 from app.schemas.measurement import (
     AggregationInterval,
     MeasurementAggregateResponse,
+    MeasurementBatchCreate,
+    MeasurementBatchResponse,
     MeasurementCreate,
     MeasurementPageResponse,
     MeasurementResponse,
@@ -66,6 +68,38 @@ async def create_measurement(
         ) from exc
 
     return MeasurementService.to_response(measurement, device)
+
+
+@router.post(
+    "/batch",
+    response_model=MeasurementBatchResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def create_measurement_batch(
+    payload: MeasurementBatchCreate,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    api_key: Annotated[str, Depends(require_device_api_key)],
+) -> MeasurementBatchResponse:
+    service = MeasurementService(db)
+
+    try:
+        return await service.create_batch(payload, api_key)
+    except DeviceNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Dispositivo não cadastrado.",
+        ) from exc
+    except InvalidApiKeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="API Key inválida para o dispositivo informado.",
+            headers={"WWW-Authenticate": "ApiKey"},
+        ) from exc
+    except DeviceInactiveError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Dispositivo inativo.",
+        ) from exc
 
 
 @router.get(

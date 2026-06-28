@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
@@ -17,6 +18,11 @@ from app.schemas.measurement import (
     FrequencyStatusCounts,
     MeasurementAggregateItem,
     MeasurementAggregateResponse,
+    MeasurementBatchCreate,
+    MeasurementBatchItem,
+    MeasurementBatchItemResponse,
+    MeasurementBatchItemStatus,
+    MeasurementBatchResponse,
     MeasurementCreate,
     MeasurementResponse,
     MeasurementSortOrder,
@@ -61,12 +67,8 @@ class MeasurementService:
             created_at=measurement.created_at,
         )
 
-    async def create(
-        self,
-        payload: MeasurementCreate,
-        api_key: str,
-    ) -> tuple[Measurement, Device]:
-        device = await self.device_repository.get_by_device_id(payload.device_id)
+    async def _authorize_device(self, device_id: str, api_key: str) -> Device:
+        device = await self.device_repository.get_by_device_id(device_id)
         if device is None:
             raise DeviceNotFoundError
         if not ApiKeyService.verify(
@@ -77,14 +79,13 @@ class MeasurementService:
             raise InvalidApiKeyError
         if not device.is_active:
             raise DeviceInactiveError
+        return device
 
-        duplicate = await self.measurement_repository.get_by_device_and_sequence(
-            device_id=device.id,
-            sequence=payload.sequence,
-        )
-        if duplicate is not None:
-            raise DuplicateMeasurementError
-
+    @staticmethod
+    def _build_measurement_values(
+        payload: MeasurementCreate | MeasurementBatchItem,
+        device: Device,
+    ) -> dict[str, Any]:
         metrics = ElectricalMetricsService.calculate(
             voltage_rms=payload.voltage_rms,
             current_rms=payload.current_rms,
@@ -93,23 +94,41 @@ class MeasurementService:
             nominal_voltage=device.nominal_voltage,
         )
 
+        return {
+            "device_id": device.id,
+            "sequence": payload.sequence,
+            "measured_at": payload.measured_at,
+            "voltage_rms": Decimal(str(payload.voltage_rms)),
+            "current_rms": Decimal(str(payload.current_rms)),
+            "frequency_hz": Decimal(str(payload.frequency_hz)),
+            "phase_angle_deg": Decimal(str(payload.phase_angle_deg)),
+            "power_factor": Decimal(str(metrics.power_factor)),
+            "apparent_power_va": Decimal(str(metrics.apparent_power_va)),
+            "active_power_w": Decimal(str(metrics.active_power_w)),
+            "voltage_status": metrics.voltage_status.value,
+            "frequency_status": metrics.frequency_status.value,
+            "anomaly_status": AnomalyStatus.NOT_EVALUATED.value,
+            "firmware_version": payload.firmware_version,
+        }
+
+    async def create(
+        self,
+        payload: MeasurementCreate,
+        api_key: str,
+    ) -> tuple[Measurement, Device]:
+        device = await self._authorize_device(payload.device_id, api_key)
+
+        duplicate = await self.measurement_repository.get_by_device_and_sequence(
+            device_id=device.id,
+            sequence=payload.sequence,
+        )
+        if duplicate is not None:
+            raise DuplicateMeasurementError
+
+        values = self._build_measurement_values(payload, device)
+
         try:
-            measurement = await self.measurement_repository.create(
-                device_id=device.id,
-                sequence=payload.sequence,
-                measured_at=payload.measured_at,
-                voltage_rms=Decimal(str(payload.voltage_rms)),
-                current_rms=Decimal(str(payload.current_rms)),
-                frequency_hz=Decimal(str(payload.frequency_hz)),
-                phase_angle_deg=Decimal(str(payload.phase_angle_deg)),
-                power_factor=Decimal(str(metrics.power_factor)),
-                apparent_power_va=Decimal(str(metrics.apparent_power_va)),
-                active_power_w=Decimal(str(metrics.active_power_w)),
-                voltage_status=metrics.voltage_status.value,
-                frequency_status=metrics.frequency_status.value,
-                anomaly_status=AnomalyStatus.NOT_EVALUATED.value,
-                firmware_version=payload.firmware_version,
-            )
+            measurement = await self.measurement_repository.create(**values)
             await self.db.commit()
             await self.db.refresh(measurement)
         except IntegrityError as exc:
@@ -117,6 +136,61 @@ class MeasurementService:
             raise DuplicateMeasurementError from exc
 
         return measurement, device
+
+    async def create_batch(
+        self,
+        payload: MeasurementBatchCreate,
+        api_key: str,
+    ) -> MeasurementBatchResponse:
+        device = await self._authorize_device(payload.device_id, api_key)
+        rows = [
+            self._build_measurement_values(measurement, device)
+            for measurement in payload.measurements
+        ]
+
+        try:
+            created_measurements = await self.measurement_repository.create_many_ignore_conflicts(
+                rows
+            )
+            all_measurements = await self.measurement_repository.get_by_device_and_sequences(
+                device_id=device.id,
+                sequences=[measurement.sequence for measurement in payload.measurements],
+            )
+
+            created_sequences = {measurement.sequence for measurement in created_measurements}
+            measurements_by_sequence = {
+                measurement.sequence: measurement for measurement in all_measurements
+            }
+
+            items = [
+                MeasurementBatchItemResponse(
+                    sequence=measurement.sequence,
+                    status=(
+                        MeasurementBatchItemStatus.CREATED
+                        if measurement.sequence in created_sequences
+                        else MeasurementBatchItemStatus.DUPLICATE
+                    ),
+                    measurement=self.to_response(
+                        measurements_by_sequence[measurement.sequence],
+                        device,
+                    ),
+                )
+                for measurement in payload.measurements
+            ]
+
+            response = MeasurementBatchResponse(
+                device_id=device.device_id,
+                received_count=len(payload.measurements),
+                created_count=len(created_sequences),
+                duplicate_count=len(payload.measurements) - len(created_sequences),
+                items=items,
+            )
+            await self.db.commit()
+        except Exception:
+            await self.db.rollback()
+            raise
+
+        return response
 
     async def list(
         self,

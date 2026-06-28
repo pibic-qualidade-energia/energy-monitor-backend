@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "7bd72686-5d2f-4d72-a985-36ea96e2f030",
     "name": "Energy Monitor API",
-    "description": "Collection da API do projeto PIBIC para gerenciamento de dispositivos ESP32, envio, consulta, agregação e resumo de medições de qualidade de energia.\n\nFluxo sugerido:\n1. Execute `Health da API` e `Health do banco`.\n2. Configure `admin_api_key`.\n3. Execute `Cadastrar dispositivo`; a chave retornada será salva automaticamente em `device_api_key`.\n4. Use as requisições de listagem, consulta, atualização e desativação para gerenciar a placa.\n5. Execute `Enviar medição`; a sequência é incrementada e o UUID é salvo em `measurement_id`.\n6. Use `Resumo do dashboard`, `Listar medições`, `Consultar agregações temporais` ou `Buscar medição por ID`.",
+    "description": "Collection da API do projeto PIBIC para gerenciamento de dispositivos ESP32, envio individual e em lote, consulta, agregação e resumo de medições de qualidade de energia.\n\nFluxo sugerido:\n1. Execute `Health da API` e `Health do banco`.\n2. Configure `admin_api_key`.\n3. Execute `Cadastrar dispositivo`; a chave retornada será salva automaticamente em `device_api_key`.\n4. Use as requisições de listagem, consulta, atualização e desativação para gerenciar a placa.\n5. Execute `Enviar medição` ou `Sincronizar medições em lote`.\n6. Use `Resumo do dashboard`, `Listar medições`, `Consultar agregações temporais` ou `Buscar medição por ID`.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -605,6 +605,88 @@
               ]
             },
             "description": "Envia uma medição autenticada pela API Key da placa. O horário atual é preenchido antes da requisição e a variável `sequence` é incrementada após cada sucesso."
+          },
+          "response": []
+        },
+        {
+          "name": "Sincronizar medições em lote",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const baseSequence = Number(pm.collectionVariables.get('sequence') || 1);",
+                  "pm.collectionVariables.set('batch_sequence_1', String(baseSequence));",
+                  "pm.collectionVariables.set('batch_sequence_2', String(baseSequence + 1));",
+                  "const now = new Date();",
+                  "pm.collectionVariables.set('batch_measured_at_1', now.toISOString());",
+                  "pm.collectionVariables.set('batch_measured_at_2', new Date(now.getTime() + 15000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Lote sincronizado', () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "  const json = pm.response.json();",
+                  "  pm.test('Resumo do lote retornado', () => {",
+                  "    pm.expect(json).to.have.property('received_count', 2);",
+                  "    pm.expect(json).to.have.property('created_count');",
+                  "    pm.expect(json).to.have.property('duplicate_count');",
+                  "    pm.expect(json.items).to.be.an('array').with.lengthOf(2);",
+                  "  });",
+                  "  pm.test('Itens possuem estado idempotente', () => {",
+                  "    json.items.forEach(item => pm.expect(['created', 'duplicate']).to.include(item.status));",
+                  "  });",
+                  "  const current = Number(pm.collectionVariables.get('sequence') || 1);",
+                  "  pm.collectionVariables.set('sequence', String(current + json.received_count));",
+                  "  const created = json.items.find(item => item.status === 'created');",
+                  "  if (created) pm.collectionVariables.set('measurement_id', created.measurement.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              },
+              {
+                "key": "X-API-Key",
+                "value": "{{device_api_key}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{device_id}}\",\n  \"measurements\": [\n    {\n      \"sequence\": {{batch_sequence_1}},\n      \"measured_at\": \"{{batch_measured_at_1}}\",\n      \"voltage_rms\": 221.7,\n      \"current_rms\": 2.35,\n      \"frequency_hz\": 60.02,\n      \"phase_angle_deg\": 18.4,\n      \"firmware_version\": \"{{firmware_version}}\"\n    },\n    {\n      \"sequence\": {{batch_sequence_2}},\n      \"measured_at\": \"{{batch_measured_at_2}}\",\n      \"voltage_rms\": 220.9,\n      \"current_rms\": 2.28,\n      \"frequency_hz\": 60.01,\n      \"phase_angle_deg\": 17.9,\n      \"firmware_version\": \"{{firmware_version}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/api/v1/measurements/batch",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "measurements",
+                "batch"
+              ]
+            },
+            "description": "Sincroniza de 1 a 500 medições acumuladas pela mesma placa. Sequências já armazenadas retornam `duplicate` sem falhar o lote, permitindo reenvio seguro após perda de conexão."
           },
           "response": []
         },
